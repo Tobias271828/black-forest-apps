@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>de.tobimath.BoarsView</id>
+  <name>Boar's View</name>
+  <summary>Fast PDF viewer with link previews and formula search</summary>
+  <summary xml:lang="de">Schneller PDF-Betrachter mit Link-Vorschauen und Formelsuche</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <developer id="de.tobimath"><name>Tobias Schnieders and Jonathan Frey</name></developer>
+  <description>
+    <p>Boar's View is a fast PDF viewer for mathematical texts. Hovering over an internal link opens a
+      scrollable preview of its target, and previews can be chained. The search understands LaTeX
+      and Typst input and shows a typeset preview of the query.</p>
+    <p xml:lang="de">Boar's View ist ein schneller PDF-Betrachter für mathematische Texte: verkettete,
+      scrollbare Vorschauen beim Überfahren von Links und eine Suche, die LaTeX- und Typst-Eingaben
+      versteht.</p>
+  </description>
+  <url type="homepage">https://github.com/Tobias271828/black-forest-apps</url>
+  <url type="vcs-browser">https://github.com/Tobias271828/black-forest-apps/tree/main/boars-view</url>
+  <url type="bugtracker">https://github.com/Tobias271828/black-forest-apps/issues</url>
+  <launchable type="desktop-id">de.tobimath.BoarsView.desktop</launchable>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0" date="2026-12-23"/>
+  </releases>
+</component>

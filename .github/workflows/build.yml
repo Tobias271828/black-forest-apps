@@ -1,0 +1,89 @@
+# Builds the Flatpak of every program whose folder changed. Nothing is
+# published yet: this run only shows that the packages still build.
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changed:
+    runs-on: ubuntu-24.04
+    outputs:
+      apps: ${{ steps.list.outputs.apps }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: List the programs to build
+        id: list
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          # A program is a top-level folder with a manifest in flatpak/.
+          all=$(for m in */flatpak/*.yml; do [ -e "$m" ] && dirname "$(dirname "$m")"; done | sort -u)
+          from=
+          case "$EVENT" in
+            push) from=$BEFORE ;;
+            pull_request) from=$BASE ;;
+          esac
+          # Without a usable starting point (first push, manual run) or after
+          # a change to this workflow: build everything.
+          if [ -z "$from" ] || ! git cat-file -e "$from^{commit}" 2>/dev/null \
+             || ! git diff --quiet "$from" HEAD -- .github; then
+            apps=$all
+          else
+            apps=$(for a in $all; do git diff --quiet "$from" HEAD -- "$a" || echo "$a"; done)
+          fi
+          json=$(printf '%s\n' $apps | jq -R . | jq -sc 'map(select(. != ""))')
+          echo "apps=$json" >> "$GITHUB_OUTPUT"
+          echo "To build: $json"
+
+  build:
+    needs: changed
+    if: needs.changed.outputs.apps != '[]'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.changed.outputs.apps) }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the build tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder appstream desktop-file-utils
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - name: Check the description files
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          set -euo pipefail
+          desktop-file-validate "$APP"/data/*.desktop
+          appstreamcli validate --no-net "$APP"/data/*.metainfo.xml
+      - name: Build the Flatpak
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          set -euo pipefail
+          manifest=$(ls "$APP"/flatpak/*.yml)
+          flatpak-builder --user --install-deps-from=flathub --force-clean \
+            --repo="$RUNNER_TEMP/repo" "$RUNNER_TEMP/build" "$manifest"

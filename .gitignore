@@ -1,0 +1,7 @@
+# Build folders of flatpak-builder, CMake and the local package source
+.flatpak-builder/
+build/
+build-flatpak/
+_build/
+repo/
+*.flatpak

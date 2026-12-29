@@ -1,0 +1,59 @@
+# Flatpak-Paket für Boar's View.
+#
+#   flatpak-builder --user --install --install-deps-from=flathub --force-clean build-flatpak flatpak/de.tobimath.BoarsView.yml
+#   flatpak run de.tobimath.BoarsView datei.pdf
+app-id: de.tobimath.BoarsView
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: boars-view
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Direkter Zugriff nur auf die Ordner „Dokumente“ und „Downloads“, nicht auf den ganzen
+  # persönlichen Ordner (also z. B. nicht auf ~/.bashrc oder ~/.ssh). Alles andere kommt über das
+  # Dokumenten-Portal herein, d. h. nur die Dateien, die man im Öffnen-Dialog selbst auswählt;
+  # dort wird beim Speichern der Inhalt über die Datei kopiert statt die Datei zu ersetzen.
+  - --filesystem=xdg-documents
+  - --filesystem=xdg-download
+
+cleanup:
+  - /include
+  - /lib/*.a
+  - /share/doc
+  - /share/man
+
+modules:
+  - name: mupdf
+    buildsystem: simple
+    build-commands:
+      # Nur die Bibliothek, statisch, mit den mitgelieferten Drittbibliotheken
+      - make -j${FLATPAK_BUILDER_N_JOBS} build=release HAVE_X11=no HAVE_GLUT=no XCFLAGS=-fPIC
+        prefix=${FLATPAK_DEST} install-libs
+    sources:
+      - type: archive
+        url: https://mupdf.com/downloads/archive/mupdf-1.28.2-source.tar.gz
+        sha256: 44075a84e329db55b9bef5f342a70fd26d69e48ad1d33cb89d9664581c641156
+
+  - name: boars-view
+    buildsystem: simple
+    build-commands:
+      # Zeitstempel auf „jetzt“ setzen: Liegt einer in der Zukunft (abweichende Uhr, Netzlaufwerk),
+      # hält das Bausystem die Dateien sonst endlos für veraltet.
+      - find . -type f -exec touch {} +
+      - cmake -S . -B _build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
+        -DCMAKE_INSTALL_PREFIX=${FLATPAK_DEST} -DCMAKE_PREFIX_PATH=${FLATPAK_DEST}
+      - cmake --build _build -j${FLATPAK_BUILDER_N_JOBS}
+      - cmake --install _build
+    sources:
+      - type: dir
+        path: ..
+        skip:
+          - build
+          - build-flatpak
+          - repo
+          - .flatpak-builder
+          - pdfreader_old

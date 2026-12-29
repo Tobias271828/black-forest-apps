@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Boar's View
+GenericName=PDF-Betrachter
+Comment=Schneller PDF-Betrachter mit Link-Vorschauen und Formelsuche
+Exec=boars-view %F
+Icon=de.tobimath.BoarsView
+Terminal=false
+Categories=Office;Viewer;GTK;
+MimeType=application/pdf;application/x-pdf;application/epub+zip;application/vnd.ms-xpsdocument;application/vnd.comicbook+zip;
+StartupNotify=true
