@@ -1,5 +1,10 @@
-# Builds the Flatpak of every program whose folder changed. Nothing is
-# published yet: this run only shows that the packages still build.
+# Builds the Flatpak of every program whose folder changed and, on main,
+# publishes the package source on GitHub Pages.
+#
+# Three stages with different rights:
+#   changed  decides what to build (read-only)
+#   build    runs the build of each program (read-only, no secrets)
+#   publish  signs and publishes (signing key, Pages); runs no program code
 name: build
 
 on:
@@ -13,13 +18,20 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
+
+env:
+  # Where the package source is published. The programs installed from it
+  # remember this address.
+  SITE_URL: https://tobias271828.github.io/black-forest-apps
+  BRANCH: stable
 
 jobs:
   changed:
     runs-on: ubuntu-24.04
     outputs:
       apps: ${{ steps.list.outputs.apps }}
+      publish: ${{ steps.list.outputs.publish }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,28 +42,45 @@ jobs:
         id: list
         env:
           EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
           BEFORE: ${{ github.event.before }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           # A program is a top-level folder with a manifest in flatpak/.
           all=$(for m in */flatpak/*.yml; do [ -e "$m" ] && dirname "$(dirname "$m")"; done | sort -u)
+
+          # Publish only from main, and only once the public key of the
+          # package source is in the repository.
+          publish=false
+          if [ "$EVENT" != pull_request ] && [ "$REF" = refs/heads/main ] \
+             && [ -s keys/black-forest-apps.gpg ]; then
+            publish=true
+          fi
+
           from=
           case "$EVENT" in
             push) from=$BEFORE ;;
             pull_request) from=$BASE ;;
           esac
-          # Without a usable starting point (first push, manual run) or after
-          # a change to this workflow: build everything.
+          # Build everything: without a usable starting point (first push,
+          # manual run), after a change to the workflow or the keys, or when
+          # there is no published package source yet to take the unchanged
+          # programs from.
           if [ -z "$from" ] || ! git cat-file -e "$from^{commit}" 2>/dev/null \
-             || ! git diff --quiet "$from" HEAD -- .github; then
+             || ! git diff --quiet "$from" HEAD -- .github keys; then
+            apps=$all
+          elif [ "$publish" = true ] && ! curl -fsS --max-time 30 -o /dev/null "$SITE_URL/repo/summary"; then
             apps=$all
           else
             apps=$(for a in $all; do git diff --quiet "$from" HEAD -- "$a" || echo "$a"; done)
           fi
           json=$(printf '%s\n' $apps | jq -R . | jq -sc 'map(select(. != ""))')
-          echo "apps=$json" >> "$GITHUB_OUTPUT"
-          echo "To build: $json"
+          {
+            echo "apps=$json"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+          echo "To build: $json, publish: $publish"
 
   build:
     needs: changed
@@ -86,4 +115,114 @@ jobs:
           set -euo pipefail
           manifest=$(ls "$APP"/flatpak/*.yml)
           flatpak-builder --user --install-deps-from=flathub --force-clean \
+            --default-branch="$BRANCH" \
             --repo="$RUNNER_TEMP/repo" "$RUNNER_TEMP/build" "$manifest"
+          tar -C "$RUNNER_TEMP" -cf "$RUNNER_TEMP/repo.tar" repo
+      - name: Hand the unsigned package to the publishing stage
+        if: needs.changed.outputs.publish == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: built-${{ matrix.app }}
+          path: ${{ runner.temp }}/repo.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: [changed, build]
+    if: needs.changed.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak ostree gnupg
+      - name: Fetch the built packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: built-*
+          path: ${{ runner.temp }}/built
+      - name: Load the signing key
+        env:
+          FLATPAK_GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -p "$GNUPGHOME"
+          printf '%s\n' "$FLATPAK_GPG_KEY" | gpg --batch --quiet --import
+          have=$(gpg --batch --list-secret-keys --with-colons | awk -F: '$1 == "fpr" { print $10; exit }')
+          want=$(gpg --batch --show-keys --with-colons keys/black-forest-apps.gpg | awk -F: '$1 == "fpr" { print $10; exit }')
+          # The secret must be the private half of the public key in the
+          # repository; otherwise nobody could verify what we publish.
+          if [ -z "$have" ] || [ "$have" != "$want" ]; then
+            echo "The secret FLATPAK_GPG_KEY does not match keys/black-forest-apps.gpg." >&2
+            exit 1
+          fi
+          echo "KEY_ID=$have" >> "$GITHUB_ENV"
+          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
+      - name: Take over what is already published
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/site"
+          cp -r site/. "$RUNNER_TEMP/site/"
+          repo=$RUNNER_TEMP/site/repo
+          ostree init --repo="$repo" --mode=archive
+          # Programs that were not rebuilt in this run come from the
+          # published package source, checked against our public key.
+          if curl -fsS --max-time 30 -o /dev/null "$SITE_URL/repo/summary"; then
+            ostree --repo="$repo" remote add --gpg-import=keys/black-forest-apps.gpg live "$SITE_URL/repo"
+            ostree --repo="$repo" pull --mirror live
+            ostree --repo="$repo" remote delete live
+          fi
+      - name: Add and sign the new packages
+        run: |
+          set -euo pipefail
+          repo=$RUNNER_TEMP/site/repo
+          for t in "$RUNNER_TEMP"/built/*/repo.tar; do
+            d=$(mktemp -d -p "$RUNNER_TEMP")
+            tar -C "$d" -xf "$t"
+            for ref in $(ostree --repo="$d/repo" refs | grep -E '^(app|runtime)/'); do
+              flatpak build-commit-from --src-repo="$d/repo" --no-update-summary \
+                --gpg-sign="$KEY_ID" --gpg-homedir="$GNUPGHOME" "$repo" "$ref"
+            done
+          done
+          flatpak build-update-repo --title="Black Forest Apps" --default-branch="$BRANCH" \
+            --gpg-sign="$KEY_ID" --gpg-homedir="$GNUPGHOME" --prune --prune-depth=1 "$repo"
+          ostree --repo="$repo" refs
+      - name: Write the file that adds the package source
+        run: |
+          set -euo pipefail
+          {
+            echo "[Flatpak Repo]"
+            echo "Title=Black Forest Apps"
+            echo "Comment=Programs developed for Black Forest OS"
+            echo "Url=$SITE_URL/repo/"
+            echo "Homepage=https://github.com/Tobias271828/black-forest-apps"
+            echo "DefaultBranch=$BRANCH"
+            echo "GPGKey=$(base64 --wrap=0 < keys/black-forest-apps.gpg)"
+          } > "$RUNNER_TEMP/site/black-forest-apps.flatpakrepo"
+      - name: Forget the signing key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/gnupg"
+      - name: Pack the site
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ runner.temp }}/site
+      - name: Publish on GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

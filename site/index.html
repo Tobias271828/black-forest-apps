@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Black Forest Apps</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; }
+  pre { background: #8881; padding: .75rem; overflow-x: auto; border-radius: .4rem; }
+</style>
+<h1>Black Forest Apps</h1>
+<p>Flatpak-Paketquelle der Programme, die für Black Forest OS entwickelt werden.
+Quellcode und Beschreibung:
+<a href="https://github.com/Tobias271828/black-forest-apps">github.com/Tobias271828/black-forest-apps</a></p>
+<h2>Einrichten</h2>
+<pre>flatpak remote-add --if-not-exists black-forest-apps https://tobias271828.github.io/black-forest-apps/black-forest-apps.flatpakrepo</pre>
+<h2>Programme</h2>
+<p>Boar's View, PDF-Betrachter mit Link-Vorschauen und Formelsuche:</p>
+<pre>flatpak install black-forest-apps de.tobimath.BoarsView</pre>
+<p>Die Laufzeitumgebung kommt von <a href="https://flathub.org/setup">Flathub</a>, das dafür eingerichtet sein muss.</p>
+</html>
