@@ -99,9 +99,12 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          # elfutils: flatpak-builder calls eu-strip to split off the debug
-          # information.
-          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder elfutils appstream desktop-file-utils
+          # With the recommended packages: flatpak-builder relies on several
+          # of them. Named here because the build failed without them:
+          # elfutils (eu-strip splits off the debug information) and
+          # librsvg2-common (lets appstream read the SVG icon).
+          sudo apt-get install -y flatpak flatpak-builder elfutils librsvg2-common \
+            appstream appstream-compose desktop-file-utils
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
       - name: Check the description files
         env:
